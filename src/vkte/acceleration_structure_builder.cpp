@@ -1,5 +1,6 @@
 #include "vkte/acceleration_structure_builder.hpp"
 
+#include <algorithm>
 #include <span>
 #include <utility>
 #include "vkte/vkte_log.hpp"
@@ -32,11 +33,15 @@ AccelerationStructureBuilder::ScratchBuffer AccelerationStructureBuilder::create
 void AccelerationStructureBuilder::destruct()
 {
 	if (tlas.handle) destroy_tlas();
-	for (ResourceHandle& buffer : instance_buffers)
+	if (instance_buffer.valid()) memory_manager.destroy(instance_buffer);
+	instance_buffer = ResourceHandle();
+	for (ResourceHandle& buffer : instance_staging_buffers)
 	{
 		if (buffer.valid()) memory_manager.destroy(buffer);
 		buffer = ResourceHandle();
 	}
+	changed_instances.clear();
+	is_instance_buffer_outdated = true;
 	for (BLAS& blas : bottom_level_as)
 	{
 		if (blas.handle) memory_manager.destroy(blas.handle);
@@ -237,32 +242,33 @@ InstanceHandle AccelerationStructureBuilder::add_instance(BLASHandle blas, const
 	instance.instanceCustomIndex = custom_index;
 	instance.setFlags(flags);
 	instance.mask = mask;
-	tlas_outdated = true;
 	if (free_instance_indices.empty())
 	{
 		instances.push_back(instance);
 		instance_blases.push_back(get_index(blas));
 		instance_generations.push_back(0);
+		mark_instance_changed(uint32_t(instances.size() - 1));
 		return InstanceHandle{{uint32_t(instances.size() - 1), 0}};
 	}
 	const uint32_t instance_idx = free_instance_indices.back();
 	free_instance_indices.pop_back();
 	instances[instance_idx] = instance;
 	instance_blases[instance_idx] = get_index(blas);
+	mark_instance_changed(instance_idx);
 	return InstanceHandle{{instance_idx, instance_generations[instance_idx]}};
 }
 
 void AccelerationStructureBuilder::update_instance(InstanceHandle instance, const vk::TransformMatrixKHR& M)
 {
 	instances[get_index(instance)].transform = M;
-	tlas_outdated = true;
+	mark_instance_changed(get_index(instance));
 }
 
 void AccelerationStructureBuilder::set_instance_blas(InstanceHandle instance, BLASHandle blas)
 {
 	instances[get_index(instance)].accelerationStructureReference = bottom_level_as[get_index(blas)].device_address;
 	instance_blases[get_index(instance)] = get_index(blas);
-	tlas_outdated = true;
+	mark_instance_changed(get_index(instance));
 }
 
 void AccelerationStructureBuilder::remove_instance(InstanceHandle instance)
@@ -273,7 +279,21 @@ void AccelerationStructureBuilder::remove_instance(InstanceHandle instance)
 	instance_blases[instance_idx] = INVALID_BLAS_INDEX;
 	instance_generations[instance_idx]++;
 	free_instance_indices.push_back(instance_idx);
+	mark_instance_changed(instance_idx);
+}
+
+void AccelerationStructureBuilder::mark_instance_changed(uint32_t instance_idx)
+{
 	tlas_outdated = true;
+	if (is_instance_buffer_outdated) return;
+	// written whole instead of listing more than it holds
+	if (changed_instances.size() >= instances.size())
+	{
+		is_instance_buffer_outdated = true;
+		changed_instances.clear();
+		return;
+	}
+	changed_instances.push_back(instance_idx);
 }
 
 bool AccelerationStructureBuilder::has_frame_work() const
@@ -310,12 +330,13 @@ void AccelerationStructureBuilder::begin_frame(vk::CommandBuffer& cb, uint32_t f
 	}
 	if (!tlas_outdated) return;
 	// its size depends on the instance count
-	if (!tlas.handle || tlas.primitive_count != instances.size())
+	if (!tlas.handle || tlas.primitive_count < instances.size())
 	{
 		if (tlas.handle) destroy_tlas();
 		create_tlas();
 	}
-	tlas.asg.geometry.instances.data.deviceAddress = write_instances(frame_index);
+	tlas.asbri.primitiveCount = uint32_t(instances.size());
+	tlas.asg.geometry.instances.data.deviceAddress = write_instances(cb, frame_index);
 	cb.buildAccelerationStructuresKHR({tlas.asbgi}, {&tlas.asbri});
 	tlas_outdated = false;
 }
@@ -378,7 +399,9 @@ void AccelerationStructureBuilder::compact_queried_blases(vk::CommandBuffer& cb,
 	if (!has_compacted) return;
 	for (uint32_t i = 0; i < instances.size(); i++)
 	{
-		if (instance_blases[i] != INVALID_BLAS_INDEX) instances[i].accelerationStructureReference = bottom_level_as[instance_blases[i]].device_address;
+		if (instance_blases[i] == INVALID_BLAS_INDEX) continue;
+		instances[i].accelerationStructureReference = bottom_level_as[instance_blases[i]].device_address;
+		mark_instance_changed(i);
 	}
 	tlas_outdated = true;
 	// the copies are done before the TLAS build reads the BLASes
@@ -386,25 +409,66 @@ void AccelerationStructureBuilder::compact_queried_blases(vk::CommandBuffer& cb,
 	cb.pipelineBarrier2(vk::DependencyInfo({}, barrier, {}, {}));
 }
 
-vk::DeviceAddress AccelerationStructureBuilder::write_instances(uint32_t frame_index)
+vk::DeviceAddress AccelerationStructureBuilder::write_instances(vk::CommandBuffer& cb, uint32_t frame_index)
 {
-	const vk::AccelerationStructureInstanceKHR empty_instance;
+	constexpr vk::DeviceSize instance_size = sizeof(vk::AccelerationStructureInstanceKHR);
 	// a buffer cannot be empty
-	const std::span<const std::byte> data = instances.empty() ? std::as_bytes(std::span(&empty_instance, 1)) : std::as_bytes(std::span(instances));
-	ResourceHandle& buffer = instance_buffers[frame_index];
-	if (buffer.valid() && memory_manager.get_storage().get_buffer(buffer).get_byte_size() == data.size())
+	const vk::DeviceSize byte_size = std::max(tlas.primitive_count, 1u) * instance_size;
+	if (!instance_buffer.valid() || memory_manager.get_storage().get_buffer(instance_buffer).get_byte_size() != byte_size)
 	{
-		memory_manager.get_storage().get_buffer(buffer).update_data_bytes(data.data(), data.size());
-		return memory_manager.get_storage().get_buffer(buffer).get_device_address();
+		if (instance_buffer.valid()) memory_manager.destroy(instance_buffer);
+		Buffer::Settings settings;
+		settings.byte_size = byte_size;
+		settings.usage_flags = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR;
+		settings.location = MemoryLocation::DeviceLocal;
+		settings.queues = QueueFamilyFlags::Compute | QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer;
+		instance_buffer = memory_manager.get_storage().add_buffer("tlas instances (vkte internal)", settings);
+		is_instance_buffer_outdated = true;
 	}
-	if (buffer.valid()) memory_manager.destroy(buffer);
-	Buffer::Settings settings;
-	settings.initial_data = data;
-	settings.usage_flags = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eAccelerationStructureBuildInputReadOnlyKHR;
-	settings.location = MemoryLocation::BARFallbackHostVisible;
-	settings.queues = QueueFamilyFlags::Compute | QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer;
-	buffer = memory_manager.get_storage().add_buffer("tlas instances (vkte internal)", settings);
-	return memory_manager.get_storage().get_buffer(buffer).get_device_address();
+	const vk::DeviceAddress address = memory_manager.get_storage().get_buffer(instance_buffer).get_device_address();
+	// runs of consecutive instances as their first and their count
+	std::vector<std::pair<uint32_t, uint32_t>> runs;
+	if (is_instance_buffer_outdated && !instances.empty()) runs.emplace_back(0, uint32_t(instances.size()));
+	if (!is_instance_buffer_outdated)
+	{
+		std::sort(changed_instances.begin(), changed_instances.end());
+		for (size_t first = 0; first < changed_instances.size();)
+		{
+			size_t end = first + 1;
+			while (end < changed_instances.size() && changed_instances[end] <= changed_instances[end - 1] + 1) end++;
+			runs.emplace_back(changed_instances[first], changed_instances[end - 1] - changed_instances[first] + 1);
+			first = end;
+		}
+	}
+	changed_instances.clear();
+	is_instance_buffer_outdated = false;
+	vk::DeviceSize staged_byte_count = 0;
+	for (const std::pair<uint32_t, uint32_t>& run : runs) staged_byte_count += run.second * instance_size;
+	if (staged_byte_count == 0) return address;
+	ResourceHandle& staging = instance_staging_buffers[frame_index];
+	if (!staging.valid() || memory_manager.get_storage().get_buffer(staging).get_byte_size() < staged_byte_count)
+	{
+		if (staging.valid()) memory_manager.destroy(staging);
+		Buffer::Settings settings;
+		settings.byte_size = staged_byte_count;
+		settings.usage_flags = vk::BufferUsageFlagBits::eTransferSrc;
+		settings.location = MemoryLocation::HostVisible;
+		settings.queues = QueueFamilyFlags::Compute | QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer;
+		staging = memory_manager.get_storage().add_buffer("tlas instance staging (vkte internal)", settings);
+	}
+	Buffer& staging_buffer = memory_manager.get_storage().get_buffer(staging);
+	std::vector<vk::BufferCopy> regions;
+	vk::DeviceSize offset = 0;
+	for (const std::pair<uint32_t, uint32_t>& run : runs)
+	{
+		staging_buffer.update_data_bytes(&instances[run.first], run.second * instance_size, offset);
+		regions.emplace_back(offset, run.first * instance_size, run.second * instance_size);
+		offset += run.second * instance_size;
+	}
+	cb.copyBuffer(staging_buffer.get(), memory_manager.get_storage().get_buffer(instance_buffer).get(), regions);
+	const vk::MemoryBarrier2 barrier(vk::PipelineStageFlagBits2::eCopy, vk::AccessFlagBits2::eTransferWrite, vk::PipelineStageFlagBits2::eAccelerationStructureBuildKHR, vk::AccessFlagBits2::eShaderRead | vk::AccessFlagBits2::eAccelerationStructureReadKHR);
+	cb.pipelineBarrier2(vk::DependencyInfo({}, barrier, {}, {}));
+	return address;
 }
 
 void AccelerationStructureBuilder::create_tlas()
@@ -420,7 +484,8 @@ void AccelerationStructureBuilder::create_tlas()
 	tlas.asbgi.geometryCount = 1;
 	tlas.asbgi.pGeometries = &tlas.asg;
 
-	tlas.primitive_count = instances.size();
+	// room for more, so that it isn't made again for every few instances added
+	tlas.primitive_count = uint32_t(instances.size() + instances.size() / 2);
 
 	vk::AccelerationStructureBuildSizesInfoKHR asbsi = vmc.logical_device.get().getAccelerationStructureBuildSizesKHR(vk::AccelerationStructureBuildTypeKHR::eDevice, tlas.asbgi, tlas.primitive_count);
 
@@ -446,7 +511,6 @@ void AccelerationStructureBuilder::create_tlas()
 	tlas.asbgi.dstAccelerationStructure = tlas.handle;
 	tlas.asbgi.scratchData.deviceAddress = scratch.device_address;
 
-	tlas.asbri.primitiveCount = instances.size();
 	tlas.asbri.primitiveOffset = 0;
 	tlas.asbri.firstVertex = 0;
 	tlas.asbri.transformOffset = 0;

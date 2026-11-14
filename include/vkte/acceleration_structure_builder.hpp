@@ -80,6 +80,7 @@ private:
 	struct TLAS {
 		vk::AccelerationStructureGeometryKHR asg;
 		vk::AccelerationStructureBuildGeometryInfoKHR asbgi;
+		// the instances it has room for
 		uint32_t primitive_count = 0;
 		vk::AccelerationStructureCreateInfoKHR asci;
 		vk::AccelerationStructureBuildRangeInfoKHR asbri;
@@ -111,7 +112,9 @@ private:
 	uint32_t get_index(InstanceHandle instance) const;
 	void create_tlas();
 	void destroy_tlas();
-	vk::DeviceAddress write_instances(uint32_t frame_index);
+	void mark_instance_changed(uint32_t instance_idx);
+	// records copies of the instances that changed since the last call into the instance buffer
+	vk::DeviceAddress write_instances(vk::CommandBuffer& cb, uint32_t frame_index);
 
 	const VulkanMainContext& vmc;
 	MemoryManager& memory_manager;
@@ -125,8 +128,11 @@ private:
 	std::vector<uint32_t> instance_blases;
 	std::vector<uint32_t> instance_generations;
 	std::vector<uint32_t> free_instance_indices;
-	// host visible, per frame in flight, since the previous frame's build may not have run yet
-	std::array<ResourceHandle, frames_in_flight> instance_buffers;
+	ResourceHandle instance_buffer;
+	std::array<ResourceHandle, frames_in_flight> instance_staging_buffers;
+	// since the instance buffer was brought up to date, unless all of it is outdated
+	std::vector<uint32_t> changed_instances;
+	bool is_instance_buffer_outdated = true;
 	std::array<CompactionQueries, frames_in_flight> compaction_queries;
 	std::vector<BLASHandle> compacted_blases;
 	TLAS tlas;
