@@ -23,7 +23,7 @@ namespace vkte
 		public bool valid() { uint count, stride; gStorageImageGeneration.GetDimensions(count, stride); return id < count && gStorageImageGeneration[id] == generation; }
 	}
 
-	public struct Buffer<T>
+	public struct RWBuffer<T>
 	{
 		__init(vk::BufferPointer<T> pointer) { buffer_pointer = pointer; }
 		vk::BufferPointer<T> buffer_pointer;
@@ -34,6 +34,17 @@ namespace vkte
 		}
 		// for what the subscript's copies can't do, such as atomics on Atomic<T> elements
 		public T* get_pointer() { return buffer_pointer.getPtr(); }
+		public ROBuffer<T> as_ro() { return ROBuffer<T>(buffer_pointer); }
+	}
+
+	public struct ROBuffer<T>
+	{
+		__init(vk::BufferPointer<T> pointer) { buffer_pointer = pointer; }
+		vk::BufferPointer<T> buffer_pointer;
+		public __subscript(uint index) -> T
+		{
+			get { return buffer_pointer.getPtr()[index]; }
+		}
 	}
 
 	public Sampler2D get_texture(ImageHandle handle)
@@ -41,16 +52,26 @@ namespace vkte
 		return gStorageTextures[NonUniformResourceIndex(handle.id)];
 	}
 
-	public Buffer<T> get_buffer<T>(BufferHandle handle)
+	public RWBuffer<T> get_buffer<T>(BufferHandle handle)
 	{
-		if (!handle.valid()) return Buffer<T>(vk::BufferPointer<T>(0UL));
-		return Buffer<T>(vk::BufferPointer<T>(gStorageAddressTable[handle.id]));
+		if (!handle.valid()) return RWBuffer<T>(vk::BufferPointer<T>(0UL));
+		return RWBuffer<T>(vk::BufferPointer<T>(gStorageAddressTable[handle.id]));
 	}
 
-	public Buffer<T> get_buffer<T>(BufferHandle handle, uint64_t byte_offset)
+	public RWBuffer<T> get_buffer<T>(BufferHandle handle, uint64_t byte_offset)
 	{
-		if (!handle.valid()) return Buffer<T>(vk::BufferPointer<T>(0UL));
-		return Buffer<T>(vk::BufferPointer<T>(gStorageAddressTable[handle.id] + byte_offset));
+		if (!handle.valid()) return RWBuffer<T>(vk::BufferPointer<T>(0UL));
+		return RWBuffer<T>(vk::BufferPointer<T>(gStorageAddressTable[handle.id] + byte_offset));
+	}
+
+	public ROBuffer<T> get_ro_buffer<T>(BufferHandle handle)
+	{
+		return get_buffer<T>(handle).as_ro();
+	}
+
+	public ROBuffer<T> get_ro_buffer<T>(BufferHandle handle, uint64_t byte_offset)
+	{
+		return get_buffer<T>(handle, byte_offset).as_ro();
 	}
 
 	public Ref<T> get_single_element_buffer<T>(BufferHandle handle)
