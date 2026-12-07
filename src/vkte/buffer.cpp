@@ -94,7 +94,9 @@ void Buffer::apply_memory_operation(std::size_t offset, std::size_t byte_count, 
 	const vk::BufferUsageFlagBits staging_usage = direction == TransferDirection::HostToBuffer ? vk::BufferUsageFlagBits::eTransferSrc : vk::BufferUsageFlagBits::eTransferDst;
 	vk::Buffer staging_buffer;
 	VmaAllocation staging_vmaa;
-	VKTE_ASSERT(try_create_buffer(vmc, staging_usage, to_vma_allocation_create_info(MemoryLocation::HostVisible), byte_count, QueueFamilyFlags::Transfer, 0, staging_buffer, staging_vmaa), "vkte: Failed to allocate staging buffer");
+	// the host reads cached memory far faster than the write-combined memory that uploads write to
+	const MemoryLocation staging_location = direction == TransferDirection::HostToBuffer ? MemoryLocation::HostVisible : MemoryLocation::HostCached;
+	VKTE_ASSERT(try_create_buffer(vmc, staging_usage, to_vma_allocation_create_info(staging_location), byte_count, QueueFamilyFlags::Transfer, 0, staging_buffer, staging_vmaa), "vkte: Failed to allocate staging buffer");
 
 	if (direction == TransferDirection::BufferToHost)
 	{
