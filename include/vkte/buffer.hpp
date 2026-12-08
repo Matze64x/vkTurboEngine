@@ -39,6 +39,7 @@ public:
 	uint64_t get_element_count() const { return element_count; }
 	uint64_t get_byte_size() const { return byte_size; }
 	void fill_bytes(int constant, std::size_t byte_count);
+	// a host-visible buffer directly, so that threads can write disjoint ranges of it at once; others through a staging buffer
 	void update_data_bytes(const void* data, std::size_t byte_count, std::size_t offset = 0);
 
 	template<class T>
@@ -123,7 +124,8 @@ private:
 
 	const VulkanMainContext& vmc;
 	Command& command;
-	bool host_visible = false;
+	// persistently, for host-visible buffers, so that threads can access disjoint ranges at once
+	void* mapped_data = nullptr;
 	uint64_t byte_size;
 	uint64_t element_count;
 	vk::Buffer buffer;

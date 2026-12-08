@@ -50,7 +50,11 @@ Buffer::Buffer(const VulkanMainContext& vmc, Command& command, const Settings& s
 		actual_location = *fallback;
 		VKTE_ASSERT(try_create_buffer(vmc, apply_device_local_usage_flags(actual_location, base_usage_flags), to_vma_allocation_create_info(actual_location), byte_size, settings.queues, settings.min_alignment, buffer, vmaa), "vkte: Failed to allocate buffer in its fallback MemoryLocation as well");
 	}
-	host_visible = actual_location != MemoryLocation::DeviceLocal;
+	if (actual_location != MemoryLocation::DeviceLocal)
+	{
+		mapped_data = get_allocation_info().pMappedData;
+		VKTE_ASSERT(mapped_data != nullptr, "vkte: Host-visible buffer is not mapped");
+	}
 
 	if (!settings.initial_data.empty()) update_data_bytes(settings.initial_data.data(), settings.initial_data.size());
 }
@@ -82,12 +86,9 @@ void Buffer::obtain_data_bytes(void* data, std::size_t byte_count, std::size_t o
 
 void Buffer::apply_memory_operation(std::size_t offset, std::size_t byte_count, TransferDirection direction, const std::function<void(void*)>& host_op)
 {
-	if (host_visible)
+	if (mapped_data != nullptr)
 	{
-		void* mapped_mem;
-		vmaMapMemory(vmc.va, vmaa, &mapped_mem);
-		host_op((uint8_t*) (mapped_mem) + offset);
-		vmaUnmapMemory(vmc.va, vmaa);
+		host_op(static_cast<uint8_t*>(mapped_data) + offset);
 		return;
 	}
 
@@ -144,8 +145,7 @@ VmaAllocationInfo Buffer::get_allocation_info() const
 
 void* Buffer::get_mapped_data_bytes()
 {
-	void* mapped_data = get_allocation_info().pMappedData;
-	VKTE_ASSERT(mapped_data != nullptr, "vkte: Buffer is not persistently mapped");
+	VKTE_ASSERT(mapped_data != nullptr, "vkte: Buffer is not host-visible");
 	return mapped_data;
 }
 } // namespace vkte
