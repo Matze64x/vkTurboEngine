@@ -12,7 +12,7 @@ class PhysicalDevice
 {
 public:
 	PhysicalDevice() = default;
-	void construct(const Instance& instance, const std::vector<const char*>& required_extensions, const DeviceFeatures& features, const std::optional<vk::SurfaceKHR>& surface);
+	void construct(const Instance& instance, const std::vector<const char*>& required_extensions, const DeviceFeatures& features, const DeviceSelection& selection, const std::optional<vk::SurfaceKHR>& surface);
 	vk::PhysicalDevice get() const;
 	const std::vector<const char*>& get_extensions() const;
 

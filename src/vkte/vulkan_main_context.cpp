@@ -75,7 +75,7 @@ void VulkanMainContext::construct(const Features& features, std::unique_ptr<Wind
 	device_extensions.push_back(VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
 	device_extensions.push_back(VK_EXT_SHADER_OBJECT_EXTENSION_NAME);
 	if (features.device_features.shader_atomic_float) device_extensions.push_back(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
-	physical_device.construct(instance, device_extensions, features.device_features, window ? std::optional(surface) : std::nullopt);
+	physical_device.construct(instance, device_extensions, features.device_features, features.device_selection, window ? std::optional(surface) : std::nullopt);
 	if (window) queue_families.construct(physical_device.get(), surface);
 	else queue_families.construct(physical_device.get());
 	logical_device.construct(physical_device, features.device_features, queue_families, queues);
