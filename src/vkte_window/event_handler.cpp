@@ -80,6 +80,13 @@ constexpr std::array<KeyMapping, static_cast<size_t>(Key::Size)> make_key_mappin
 	mappings[static_cast<size_t>(Key::Eight)] = {SDLK_8, "Eight"};
 	mappings[static_cast<size_t>(Key::Nine)] = {SDLK_9, "Nine"};
 	mappings[static_cast<size_t>(Key::Return)] = {SDLK_RETURN, "Return"};
+	mappings[static_cast<size_t>(Key::Escape)] = {SDLK_ESCAPE, "Escape"};
+	mappings[static_cast<size_t>(Key::Space)] = {SDLK_SPACE, "Space"};
+	mappings[static_cast<size_t>(Key::Control)] = {SDLK_LCTRL, "Control"}; // SDLK_RCTRL is normalized to SDLK_LCTRL before lookup
+	mappings[static_cast<size_t>(Key::Alt)] = {SDLK_LALT, "Alt"}; // SDLK_RALT is normalized to SDLK_LALT before lookup
+	mappings[static_cast<size_t>(Key::Tab)] = {SDLK_TAB, "Tab"};
+	mappings[static_cast<size_t>(Key::Backspace)] = {SDLK_BACKSPACE, "Backspace"};
+	mappings[static_cast<size_t>(Key::Delete)] = {SDLK_DELETE, "Delete"};
 	return mappings;
 }
 
@@ -98,6 +105,8 @@ static_assert(all_keys_covered(), "Not every Key enum value has an entry in key_
 bool key_from_sdl_keycode(SDL_Keycode sdl_key, Key& out)
 {
 	if (sdl_key == SDLK_RSHIFT) sdl_key = SDLK_LSHIFT;
+	if (sdl_key == SDLK_RCTRL) sdl_key = SDLK_LCTRL;
+	if (sdl_key == SDLK_RALT) sdl_key = SDLK_LALT;
 	if (sdl_key == SDLK_UNKNOWN) return false;
 	for (size_t i = 0; i < key_mappings.size(); i++)
 	{

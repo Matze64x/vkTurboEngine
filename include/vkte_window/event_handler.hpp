@@ -67,7 +67,14 @@ enum class Key : uint32_t
 	Eight = 56,
 	Nine = 57,
 	Return = 58,
-	Size = 59
+	Escape = 59,
+	Space = 60,
+	Control = 61,
+	Alt = 62,
+	Tab = 63,
+	Backspace = 64,
+	Delete = 65,
+	Size = 66
 };
 
 struct MouseVector
