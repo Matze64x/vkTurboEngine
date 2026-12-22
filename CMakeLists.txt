@@ -23,8 +23,6 @@ set(SDL3_DIR "${PROJECT_SOURCE_DIR}/dependencies/SDL3")
 set(SPDLOG_DIR "${PROJECT_SOURCE_DIR}/dependencies/spdlog")
 set(SLANG_DIR "${PROJECT_SOURCE_DIR}/dependencies/slang")
 
-set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
-
 set(SOURCE_FILES
 	src/vkte/buffer.cpp
 	src/vkte/command_pool.cpp
@@ -75,6 +73,8 @@ set(SLANG_ENABLE_DXIL OFF CACHE BOOL "" FORCE)
 set(SLANG_SLANG_LLVM_FLAVOR "DISABLE" CACHE STRING "" FORCE)
 add_subdirectory("${SLANG_DIR}")
 
+# only for vkte: debug builds of Slang have more symbols than a DLL can export
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 add_library(vkte ${SOURCE_FILES})
 target_include_directories(vkte PUBLIC
 	"${PROJECT_SOURCE_DIR}/include/"
