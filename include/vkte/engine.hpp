@@ -99,7 +99,8 @@ public:
 	void destroy(AccelerationStructureBuilderHandle handle);
 	AccelerationStructureBuilder& get(AccelerationStructureBuilderHandle handle) const;
 
-	void resize(const PresentSettings& present_settings);
+	// returns false and keeps the swapchain if the surface has no size, such as that of a minimized window on Windows
+	bool resize(const PresentSettings& present_settings);
 	Swapchain& get_swapchain();
 	UI& get_ui();
 	vk::ResultValue<uint32_t> acquire_next_image(vk::Semaphore semaphore) const;

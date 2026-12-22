@@ -309,13 +309,15 @@ uint32_t Engine::get_queue_family_index(QueueFamilyFlags queue) const
 	return vmc.queue_families.get(queue);
 }
 
-void Engine::resize(const PresentSettings& present_settings)
+bool Engine::resize(const PresentSettings& present_settings)
 {
 	VKTE_ASSERT(window && swapchain, "vkte: Engine has no window; EngineSettings::enable_window was false!");
-	swapchain->destruct(vmc.logical_device.get(), storage);
 	SwapchainSettings swapchain_settings = Swapchain::choose_settings(vmc.physical_device, *window, vmc.surface, present_settings.mode);
+	if (swapchain_settings.extent.width == 0 || swapchain_settings.extent.height == 0) return false;
+	swapchain->destruct(vmc.logical_device.get(), storage);
 	swapchain->construct(vmc.logical_device.get(), vmc.queue_families, swapchain_settings, command, storage);
 	limit_presents = present_settings.limit_to_refresh_rate && swapchain_settings.present_mode != vk::PresentModeKHR::eFifo;
+	return true;
 }
 
 vk::ResultValue<uint32_t> Engine::acquire_next_image(vk::Semaphore semaphore) const
