@@ -87,9 +87,7 @@ target_include_directories(vkte PUBLIC
 target_link_libraries(vkte PUBLIC
 	SDL3::SDL3
 	spdlog::spdlog
-)
-target_link_libraries(vkte PRIVATE
-	slang
+	slang # its headers are part of the public ones
 )
 target_compile_definitions(vkte PUBLIC VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1 VULKAN_HPP_STORAGE_SHARED=1 IMGUI_IMPL_VULKAN_NO_PROTOTYPES=1)
 target_compile_definitions(vkte PRIVATE VKTE_BUNDLED_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/vkte")
