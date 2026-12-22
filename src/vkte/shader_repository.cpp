@@ -49,7 +49,7 @@ static std::string shader_key(const Shader& shader)
 	return shader.name + "::" + shader.entry_point;
 }
 
-static Slang::ComPtr<slang::ISession> create_session(Slang::ComPtr<slang::IGlobalSession> global_session, const std::string& shader_root_dir, bool debug_information)
+static Slang::ComPtr<slang::ISession> create_session(Slang::ComPtr<slang::IGlobalSession> global_session, const std::string& shader_root_dir, const std::string& bundled_shader_dir, bool debug_information)
 {
 	std::array<slang::CompilerOptionEntry, 3> option_entries{};
 	// enable all capabilities to prevent any warnings about implicit upgrades
@@ -68,7 +68,7 @@ static Slang::ComPtr<slang::ISession> create_session(Slang::ComPtr<slang::IGloba
 	target_desc.compilerOptionEntries = option_entries.data();
 	target_desc.compilerOptionEntryCount = uint32_t(option_entries.size());
 
-	const char* search_paths[] = {shader_root_dir.c_str(), VKTE_BUNDLED_SHADER_DIR};
+	const char* search_paths[] = {shader_root_dir.c_str(), bundled_shader_dir.c_str()};
 	slang::SessionDesc session_desc{};
 	session_desc.targets = &target_desc;
 	session_desc.targetCount = 1;
@@ -166,10 +166,11 @@ ShaderRepository::ShaderRepository(ThreadManager& thread_manager) : thread_manag
 
 ShaderRepository::~ShaderRepository() = default;
 
-void ShaderRepository::construct(const vk::Device& device, const std::string& shader_root_dir, bool shader_debug_info)
+void ShaderRepository::construct(const vk::Device& device, const std::string& shader_root_dir, const std::string& bundled_shader_dir, bool shader_debug_info)
 {
 	this->device = device;
 	this->shader_root_dir = shader_root_dir;
+	this->bundled_shader_dir = bundled_shader_dir.empty() ? VKTE_BUNDLED_SHADER_DIR : bundled_shader_dir;
 	this->shader_debug_info = shader_debug_info;
 	global_sessions.resize(thread_manager.get_worker_count());
 }
@@ -214,7 +215,7 @@ bool ShaderRepository::recompile_all()
 		{
 			Slang::ComPtr<slang::IGlobalSession>& global_session = global_sessions[worker_index];
 			if (!global_session) VKTE_ASSERT(SLANG_SUCCEEDED(slang::createGlobalSession(global_session.writeRef())), "vkte: Failed to create Slang global session");
-			Slang::ComPtr<slang::ISession> session = create_session(global_session, shader_root_dir, shader_debug_info);
+			Slang::ComPtr<slang::ISession> session = create_session(global_session, shader_root_dir, bundled_shader_dir, shader_debug_info);
 			Slang::ComPtr<slang::IBlob> spirv = compile_to_spirv(*shader, *session, shader_root_dir);
 			if (!spirv) return {};
 

@@ -29,6 +29,8 @@ struct EngineSettings
 {
 	Features features;
 	std::string shader_root_dir;
+	// where vkte's own shaders are, for programs that are installed; empty uses the ones in vkte's sources
+	std::string bundled_shader_dir;
 	bool enable_window = true;
 	std::string window_title = "vkte";
 	uint32_t window_width = 1920;
