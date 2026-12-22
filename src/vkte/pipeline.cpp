@@ -148,6 +148,8 @@ void Pipeline::bind(vk::CommandBuffer cb) const
 	cb.setPolygonModeEXT(state.polygon_mode);
 	cb.setRasterizationSamplesEXT(state.rasterization_samples);
 	cb.setDepthWriteEnable(state.depth_write_enable);
+	// a pipeline that only writes depth has none, and these need at least one
+	if (state.color_blend_enable.empty()) return;
 	cb.setColorBlendEnableEXT(0, state.color_blend_enable);
 	cb.setColorBlendEquationEXT(0, state.color_blend_equation);
 	cb.setColorWriteMaskEXT(0, state.color_write_mask);
