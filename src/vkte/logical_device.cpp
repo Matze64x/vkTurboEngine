@@ -20,6 +20,9 @@ void LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatur
 	}
 
 	DeviceFeatureChain feature_chain = build_required_feature_chain(features);
+	// optional in Vulkan 1.4, and AMD's Windows driver doesn't have it
+	host_image_copy = query_supported_feature_chain(p_device.get()).get<vk::PhysicalDeviceVulkan14Features>().hostImageCopy;
+	feature_chain.get<vk::PhysicalDeviceVulkan14Features>().hostImageCopy = host_image_copy;
 
 	vk::DeviceCreateInfo dci;
 	dci.pNext = &feature_chain.get<vk::PhysicalDeviceFeatures2>();
@@ -70,5 +73,10 @@ void LogicalDevice::destruct()
 const vk::Device& LogicalDevice::get() const
 {
 	return device;
+}
+
+bool LogicalDevice::has_host_image_copy() const
+{
+	return host_image_copy;
 }
 } // namespace vkte

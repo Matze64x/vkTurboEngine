@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <vulkan/vulkan_format_traits.hpp>
+#include "vkte/buffer.hpp"
 #include "vkte/command.hpp"
 #include "vkte/vkte_log.hpp"
 #include "vkte/vulkan_main_context.hpp"
@@ -221,7 +222,50 @@ void Image::create_image_from_data(const std::vector<std::span<const std::byte>>
 		base_mip_map_lvl = 0;
 	}
 
+	const bool host_image_copy = vmc.logical_device.has_host_image_copy();
+	const vk::ImageUsageFlags upload_usage_flags = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc | (host_image_copy ? vk::ImageUsageFlagBits::eHostTransfer : vk::ImageUsageFlags());
+
+	auto upload_data_through_staging_buffer = [&](vk::Image image, uint32_t mip_levels) -> void {
+		// the Z-slices or layers one after another, as the copy expects them
+		std::size_t staging_byte_size = 0;
+		for (const std::span<const std::byte>& entry_data : data) staging_byte_size += entry_data.size();
+		Buffer staging_buffer(vmc, command, Buffer::Settings{.byte_size = staging_byte_size, .usage_flags = vk::BufferUsageFlagBits::eTransferSrc, .location = MemoryLocation::HostVisible, .queues = QueueFamilyFlags::Graphics});
+		std::size_t offset = 0;
+		for (const std::span<const std::byte>& entry_data : data)
+		{
+			staging_buffer.update_data_bytes(entry_data.data(), entry_data.size(), offset);
+			offset += entry_data.size();
+		}
+
+		// on the graphics queue, which also does the image's next transitions
+		command.run_one_time_graphics([&](vk::CommandBuffer& cb) {
+			perform_image_layout_transition(cb, {
+				.image = image,
+				.range = {
+					.aspect = vk::ImageAspectFlagBits::eColor,
+					.base_mip_level = 0,
+					.level_count = mip_levels,
+					.base_array_layer = 0,
+					.layer_count = layer_count
+				},
+				.old_layout = vk::ImageLayout::eUndefined,
+				.new_layout = vk::ImageLayout::eTransferDstOptimal,
+				.src_stage = vk::PipelineStageFlagBits2::eNone,
+				.src_access = vk::AccessFlagBits2::eNone,
+				.dst_stage = vk::PipelineStageFlagBits2::eTransfer,
+				.dst_access = vk::AccessFlagBits2::eTransferWrite
+			});
+			const vk::BufferImageCopy region(0, 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, layer_count), vk::Offset3D(), vk::Extent3D(w, h, d));
+			cb.copyBufferToImage(staging_buffer.get(), image, vk::ImageLayout::eTransferDstOptimal, region);
+		});
+	};
+
 	auto upload_data_to_image = [&](vk::Image image, uint32_t mip_levels) -> void {
+		if (!host_image_copy)
+		{
+			upload_data_through_staging_buffer(image, mip_levels);
+			return;
+		}
 		const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, mip_levels, 0, layer_count);
 		vmc.logical_device.get().transitionImageLayout(vk::HostImageLayoutTransitionInfo(image, vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral, range));
 
@@ -260,7 +304,7 @@ void Image::create_image_from_data(const std::vector<std::span<const std::byte>>
 	// create image with original resolution and copy to actual image with reduced resolution
 	if (base_mip_map_lvl > 0)
 	{
-		auto [tmp_image, tmp_alloc] = create_image(QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer, vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eHostTransfer, vk::SampleCountFlagBits::e1, false, format, vk::Extent3D(w, h, d), layer_count);
+		auto [tmp_image, tmp_alloc] = create_image(QueueFamilyFlags::Graphics | QueueFamilyFlags::Transfer, upload_usage_flags, vk::SampleCountFlagBits::e1, false, format, vk::Extent3D(w, h, d), layer_count);
 		upload_data_to_image(tmp_image, 1);
 
 		vk::Offset3D tmp_image_offset(w, h, 1);
@@ -312,7 +356,7 @@ void Image::create_image_from_data(const std::vector<std::span<const std::byte>>
 	else
 	{
 		// layout of image is transitioned in upload_data_to_image
-		std::tie(image, vmaa) = create_image(queues, vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eHostTransfer | usage_flags, vk::SampleCountFlagBits::e1, true, format, vk::Extent3D(w, h, d), layer_count, image_create_flags, location);
+		std::tie(image, vmaa) = create_image(queues, upload_usage_flags | usage_flags, vk::SampleCountFlagBits::e1, true, format, vk::Extent3D(w, h, d), layer_count, image_create_flags, location);
 		upload_data_to_image(image, mip_levels);
 	}
 	// set current layout of this image
