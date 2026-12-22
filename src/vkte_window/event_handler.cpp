@@ -107,6 +107,9 @@ bool key_from_sdl_keycode(SDL_Keycode sdl_key, Key& out)
 	if (sdl_key == SDLK_RSHIFT) sdl_key = SDLK_LSHIFT;
 	if (sdl_key == SDLK_RCTRL) sdl_key = SDLK_LCTRL;
 	if (sdl_key == SDLK_RALT) sdl_key = SDLK_LALT;
+	// the equals key has the plus with shift on some layouts
+	if (sdl_key == SDLK_PLUS || sdl_key == SDLK_EQUALS) sdl_key = SDLK_KP_PLUS;
+	if (sdl_key == SDLK_MINUS) sdl_key = SDLK_KP_MINUS;
 	if (sdl_key == SDLK_UNKNOWN) return false;
 	for (size_t i = 0; i < key_mappings.size(); i++)
 	{
