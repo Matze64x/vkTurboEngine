@@ -4,8 +4,9 @@
 #include <unordered_map>
 #include <vector>
 #include "vulkan/vulkan.hpp"
-#include "slang-com-ptr.h"
 #include "vkte/shader.hpp"
+#ifdef VKTE_SLANG
+#include "slang-com-ptr.h"
 
 struct ISlangBlob;
 
@@ -15,11 +16,14 @@ struct IGlobalSession;
 struct ISession;
 typedef ISlangBlob IBlob;
 } // namespace slang
+#endif
 
 namespace vkte
 {
 class ThreadManager;
 
+// The SPIR-V of all shaders. Without VKTE_SLANG, it is loaded from <shader_root_dir>/<shader name>.spv instead of compiled, so
+// a file has only one entry point and its own name in the SPIR-V.
 class ShaderRepository
 {
 public:
@@ -43,10 +47,15 @@ private:
 	std::string shader_root_dir;
 	std::string bundled_shader_dir;
 	bool shader_debug_info = false;
+#ifdef VKTE_SLANG
 	// one Slang global session per ThreadManager worker, created lazily by whichever worker first needs it
 	std::vector<Slang::ComPtr<slang::IGlobalSession>> global_sessions;
+#endif
 	std::unordered_map<std::string, std::vector<uint32_t>> spirv_code;
 	std::unordered_map<const Shader*, vk::SpecializationInfo> shaders;
 	ThreadManager& thread_manager;
+
+	// empty if it fails
+	std::vector<uint32_t> make_spirv(const Shader& shader, size_t worker_index);
 };
 } // namespace vkte

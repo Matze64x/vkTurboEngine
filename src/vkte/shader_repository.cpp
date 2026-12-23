@@ -4,13 +4,21 @@
 #include <filesystem>
 #include <fstream>
 #include <unordered_set>
+#ifdef VKTE_SLANG
 #include <slang.h>
 #include "slang-com-ptr.h"
+#endif
 #include "vkte/thread_manager.hpp"
 #include "vkte/vkte_log.hpp"
 
 namespace vkte
 {
+static std::string shader_key(const Shader& shader)
+{
+	return shader.name + "::" + shader.entry_point;
+}
+
+#ifdef VKTE_SLANG
 static SlangStage get_slang_stage(vk::ShaderStageFlagBits stage_flag)
 {
 	if (stage_flag & vk::ShaderStageFlagBits::eVertex) return SLANG_STAGE_VERTEX;
@@ -42,11 +50,6 @@ static SlangStage get_slang_stage(vk::ShaderStageFlagBits stage_flag)
 static void log_slang_diagnostics(slang::IBlob* diagnostics)
 {
 	if (diagnostics && diagnostics->getBufferSize() > 0) VKTE_ERROR("vkte: {}", static_cast<const char*>(diagnostics->getBufferPointer()));
-}
-
-static std::string shader_key(const Shader& shader)
-{
-	return shader.name + "::" + shader.entry_point;
 }
 
 static Slang::ComPtr<slang::ISession> create_session(Slang::ComPtr<slang::IGlobalSession> global_session, const std::string& shader_root_dir, const std::string& bundled_shader_dir, bool debug_information)
@@ -161,6 +164,32 @@ static void write_spirv(const std::filesystem::path& dir, const std::string& key
 	if (!file) VKTE_ERROR("vkte: Failed to write \"{}\"", path.string());
 }
 
+std::vector<uint32_t> ShaderRepository::make_spirv(const Shader& shader, size_t worker_index)
+{
+	Slang::ComPtr<slang::IGlobalSession>& global_session = global_sessions[worker_index];
+	if (!global_session) VKTE_ASSERT(SLANG_SUCCEEDED(slang::createGlobalSession(global_session.writeRef())), "vkte: Failed to create Slang global session");
+	Slang::ComPtr<slang::ISession> session = create_session(global_session, shader_root_dir, bundled_shader_dir, shader_debug_info);
+	Slang::ComPtr<slang::IBlob> spirv = compile_to_spirv(shader, *session, shader_root_dir);
+	if (!spirv) return {};
+	const uint32_t* code = static_cast<const uint32_t*>(spirv->getBufferPointer());
+	return std::vector<uint32_t>(code, code + spirv->getBufferSize() / sizeof(uint32_t));
+}
+#else
+std::vector<uint32_t> ShaderRepository::make_spirv(const Shader& shader, size_t)
+{
+	constexpr uint32_t spirv_magic_number = 0x07230203;
+	const std::filesystem::path path = std::filesystem::path(shader_root_dir) / (shader.name + ".spv");
+	std::ifstream file(path, std::ios::binary | std::ios::ate);
+	const std::streamoff byte_count = file ? std::streamoff(file.tellg()) : 0;
+	std::vector<uint32_t> spirv(size_t(byte_count) / sizeof(uint32_t));
+	file.seekg(0);
+	file.read(reinterpret_cast<char*>(spirv.data()), std::streamsize(spirv.size() * sizeof(uint32_t)));
+	if (file && !spirv.empty() && spirv[0] == spirv_magic_number) return spirv;
+	VKTE_ERROR("vkte: Failed to load SPIR-V from \"{}\"", path.string());
+	return {};
+}
+#endif
+
 ShaderRepository::ShaderRepository(ThreadManager& thread_manager) : thread_manager(thread_manager)
 {}
 
@@ -172,7 +201,9 @@ void ShaderRepository::construct(const vk::Device& device, const std::string& sh
 	this->shader_root_dir = shader_root_dir;
 	this->bundled_shader_dir = bundled_shader_dir.empty() ? VKTE_BUNDLED_SHADER_DIR : bundled_shader_dir;
 	this->shader_debug_info = shader_debug_info;
+#ifdef VKTE_SLANG
 	global_sessions.resize(thread_manager.get_worker_count());
+#endif
 }
 
 void ShaderRepository::destruct()
@@ -213,15 +244,9 @@ bool ShaderRepository::recompile_all()
 	{
 		futures.push_back(tasks.run([this, shader](size_t worker_index) -> CompileResult
 		{
-			Slang::ComPtr<slang::IGlobalSession>& global_session = global_sessions[worker_index];
-			if (!global_session) VKTE_ASSERT(SLANG_SUCCEEDED(slang::createGlobalSession(global_session.writeRef())), "vkte: Failed to create Slang global session");
-			Slang::ComPtr<slang::ISession> session = create_session(global_session, shader_root_dir, bundled_shader_dir, shader_debug_info);
-			Slang::ComPtr<slang::IBlob> spirv = compile_to_spirv(*shader, *session, shader_root_dir);
-			if (!spirv) return {};
-
-			const uint32_t* code = static_cast<const uint32_t*>(spirv->getBufferPointer());
-			const size_t word_count = spirv->getBufferSize() / sizeof(uint32_t);
-			return {true, shader_key(*shader), std::vector<uint32_t>(code, code + word_count)};
+			std::vector<uint32_t> spirv = make_spirv(*shader, worker_index);
+			if (spirv.empty()) return {};
+			return {true, shader_key(*shader), std::move(spirv)};
 		}));
 	}
 
@@ -245,7 +270,9 @@ bool ShaderRepository::recompile_all()
 	destruct();
 	for (CompileResult& result : results)
 	{
+#ifdef VKTE_SLANG
 		if (shader_debug_info) write_spirv(std::filesystem::path(shader_root_dir) / "debug_spirv", result.key, result.spirv);
+#endif
 		spirv_code[std::move(result.key)] = std::move(result.spirv);
 	}
 	return true;

@@ -18,6 +18,8 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID MATCHES "Clang
 endif()
 
 option(ENABLE_VKTE_LOGGING "Enable vkte logging" OFF)
+# without it, <shader_root_dir>/<shader name>.spv has to exist for every shader, such as "model.vert.slang.spv"
+option(VKTE_SLANG "Compile shaders with Slang at runtime instead of loading their SPIR-V" ON)
 
 set(SDL3_DIR "${PROJECT_SOURCE_DIR}/dependencies/SDL3")
 set(SPDLOG_DIR "${PROJECT_SOURCE_DIR}/dependencies/spdlog")
@@ -60,18 +62,20 @@ set(SOURCE_FILES
 add_subdirectory("${SDL3_DIR}")
 add_subdirectory("${SPDLOG_DIR}")
 
-set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_SLANGI OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_SLANGC OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_SLANGRT OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_REPLAYER OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_GFX OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_SLANG_RHI OFF CACHE BOOL "" FORCE)
-set(SLANG_ENABLE_DXIL OFF CACHE BOOL "" FORCE)
-set(SLANG_SLANG_LLVM_FLAVOR "DISABLE" CACHE STRING "" FORCE)
-add_subdirectory("${SLANG_DIR}")
+if (VKTE_SLANG)
+	set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_SLANGI OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_SLANGC OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_SLANGRT OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_REPLAYER OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_GFX OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_SLANG_RHI OFF CACHE BOOL "" FORCE)
+	set(SLANG_ENABLE_DXIL OFF CACHE BOOL "" FORCE)
+	set(SLANG_SLANG_LLVM_FLAVOR "DISABLE" CACHE STRING "" FORCE)
+	add_subdirectory("${SLANG_DIR}")
+endif()
 
 # only for vkte: debug builds of Slang have more symbols than a DLL can export
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
@@ -87,8 +91,11 @@ target_include_directories(vkte PUBLIC
 target_link_libraries(vkte PUBLIC
 	SDL3::SDL3
 	spdlog::spdlog
-	slang # its headers are part of the public ones
 )
+if (VKTE_SLANG)
+	target_link_libraries(vkte PUBLIC slang) # its headers are part of the public ones
+	target_compile_definitions(vkte PUBLIC VKTE_SLANG=1)
+endif()
 target_compile_definitions(vkte PUBLIC VULKAN_HPP_DISPATCH_LOADER_DYNAMIC=1 VULKAN_HPP_STORAGE_SHARED=1 IMGUI_IMPL_VULKAN_NO_PROTOTYPES=1)
 target_compile_definitions(vkte PRIVATE VKTE_BUNDLED_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders/vkte")
 if (ENABLE_VKTE_LOGGING)
