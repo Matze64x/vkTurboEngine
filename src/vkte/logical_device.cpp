@@ -26,6 +26,12 @@ void LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatur
 
 	vk::DeviceCreateInfo dci;
 	dci.pNext = &feature_chain.get<vk::PhysicalDeviceFeatures2>();
+	vk::PhysicalDeviceFaultFeaturesEXT fault_features(VK_TRUE);
+	if (p_device.has_extension(VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
+	{
+		fault_features.pNext = const_cast<void*>(dci.pNext);
+		dci.pNext = &fault_features;
+	}
 	dci.queueCreateInfoCount = qci_s.size();
 	dci.pQueueCreateInfos = qci_s.data();
 	dci.enabledExtensionCount = p_device.get_extensions().size();

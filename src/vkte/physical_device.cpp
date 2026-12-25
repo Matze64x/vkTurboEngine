@@ -92,6 +92,14 @@ void PhysicalDevice::construct(const Instance& instance, const std::vector<const
 	}
 	vk::PhysicalDeviceProperties pdp = physical_device.getProperties();
 	VKTE_INFO("vkte: GPU: {}", std::string(pdp.deviceName.data()));
+	if (features.fault_diagnostics)
+	{
+		const std::vector<vk::ExtensionProperties> available = physical_device.enumerateDeviceExtensionProperties();
+		for (const char* optional : {VK_EXT_DEVICE_FAULT_EXTENSION_NAME, VK_AMD_BUFFER_MARKER_EXTENSION_NAME})
+		{
+			if (std::any_of(available.begin(), available.end(), [&](const vk::ExtensionProperties& ext) { return std::string_view(ext.extensionName) == optional; })) extensions.push_back(optional);
+		}
+	}
 }
 
 vk::PhysicalDevice PhysicalDevice::get() const
@@ -102,6 +110,11 @@ vk::PhysicalDevice PhysicalDevice::get() const
 const std::vector<const char*>& PhysicalDevice::get_extensions() const
 {
 	return extensions;
+}
+
+bool PhysicalDevice::has_extension(std::string_view name) const
+{
+	return std::any_of(extensions.begin(), extensions.end(), [&](const char* extension) { return extension == name; });
 }
 
 bool is_swapchain_supported(const vk::PhysicalDevice p_device, const vk::SurfaceKHR& surface)

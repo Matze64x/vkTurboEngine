@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <sstream>
 #include <thread>
 #include <unordered_map>
 #include "vkte/global_constants.hpp"
@@ -297,6 +298,40 @@ void Engine::build_descriptor_sets()
 		}
 	}
 	vmc.logical_device.get().updateDescriptorSets(writes, {});
+}
+
+std::string Engine::describe_device_fault() const
+{
+	if (!vmc.physical_device.has_extension(VK_EXT_DEVICE_FAULT_EXTENSION_NAME) || !VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT) return "";
+	const VkDevice device = vmc.logical_device.get();
+	VkDeviceFaultCountsEXT counts{.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
+	if (VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT(device, &counts, nullptr) != VK_SUCCESS) return "";
+	std::vector<VkDeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
+	std::vector<VkDeviceFaultVendorInfoEXT> vendor_infos(counts.vendorInfoCount);
+	counts.vendorBinarySize = 0;
+	VkDeviceFaultInfoEXT info{.sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
+	info.pAddressInfos = addresses.data();
+	info.pVendorInfos = vendor_infos.data();
+	if (VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceFaultInfoEXT(device, &counts, &info) < 0) return "";
+	std::ostringstream text;
+	text << info.description << '\n';
+	for (uint32_t i = 0; i < counts.addressInfoCount; i++)
+	{
+		text << vk::to_string(vk::DeviceFaultAddressTypeEXT(addresses[i].addressType)) << " at 0x" << std::hex << addresses[i].reportedAddress << ", give or take 0x" << addresses[i].addressPrecision << std::dec << '\n';
+	}
+	for (uint32_t i = 0; i < counts.vendorInfoCount; i++)
+	{
+		text << vendor_infos[i].description << ", code 0x" << std::hex << vendor_infos[i].vendorFaultCode << ", data 0x" << vendor_infos[i].vendorFaultData << std::dec << '\n';
+	}
+	return text.str();
+}
+
+bool Engine::write_marker(vk::CommandBuffer cb, vk::PipelineStageFlagBits stage, vk::Buffer buffer, vk::DeviceSize byte_offset, uint32_t value) const
+{
+	// the function with vk::PipelineStageFlagBits2 is missing in some drivers
+	if (!vmc.physical_device.has_extension(VK_AMD_BUFFER_MARKER_EXTENSION_NAME) || !VULKAN_HPP_DEFAULT_DISPATCHER.vkCmdWriteBufferMarkerAMD) return false;
+	cb.writeBufferMarkerAMD(stage, buffer, byte_offset, value);
+	return true;
 }
 
 void Engine::wait_idle() const

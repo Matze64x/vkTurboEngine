@@ -141,7 +141,8 @@ void MemoryManager::create_frame_set(uint32_t frame_index)
 
 void MemoryManager::destruct()
 {
-	vmc.logical_device.get().waitIdle();
+	// a device that was lost does nothing anymore, so its error doesn't matter here
+	static_cast<void>(VULKAN_HPP_DEFAULT_DISPATCHER.vkDeviceWaitIdle(vmc.logical_device.get()));
 	flush_pending_destructions(true);
 	for (const ResourceHandle& address_table : address_tables) storage.destroy(address_table);
 	for (const ResourceHandle& image_generation_table : image_generation_tables) storage.destroy(image_generation_table);

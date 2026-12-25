@@ -69,6 +69,10 @@ public:
 	const std::vector<vk::DescriptorSet>& get_descriptor_sets(DescriptorSetsHandle handle) const;
 	void bind(vk::CommandBuffer cb, PipelineHandle pipeline, DescriptorSetsHandle sets = {}, uint32_t descriptor_set_index = 0) const;
 	void wait_idle() const;
+	// What the driver knows about why the device was lost, with a line for each thing. Needs DeviceFeatures::fault_diagnostics, and is empty if the device doesn't support it.
+	std::string describe_device_fault() const;
+	// Writes the value into the buffer once everything before it has reached the stage, even if the device is lost right after that. Returns false if the device can't do that.
+	bool write_marker(vk::CommandBuffer cb, vk::PipelineStageFlagBits stage, vk::Buffer buffer, vk::DeviceSize byte_offset, uint32_t value) const;
 	const vk::Device& get_device() const { return vmc.logical_device.get(); }
 	vk::PhysicalDeviceProperties get_physical_device_properties() const { return vmc.physical_device.get().getProperties(); }
 	uint32_t get_queue_family_index(QueueFamilyFlags queue) const;
