@@ -69,6 +69,9 @@ public:
 	const std::vector<vk::DescriptorSet>& get_descriptor_sets(DescriptorSetsHandle handle) const;
 	void bind(vk::CommandBuffer cb, PipelineHandle pipeline, DescriptorSetsHandle sets = {}, uint32_t descriptor_set_index = 0) const;
 	void wait_idle() const;
+	// Until the GPU is done with what begin_frame() waits for. Together with acquire_next_image() and present(), it may be called by another
+	// thread, as long as nothing else of the engine is used meanwhile.
+	void wait_for_frame() const;
 	// What the driver knows about why the device was lost, with a line for each thing. Needs DeviceFeatures::fault_diagnostics, and is empty if the device doesn't support it.
 	std::string describe_device_fault() const;
 	// Writes the value into the buffer once everything before it has reached the stage, even if the device is lost right after that. Returns false if the device can't do that.
@@ -132,8 +135,10 @@ private:
 	std::vector<std::unique_ptr<AccelerationStructureBuilder>> acceleration_structure_builders;
 	std::array<CommandBufferHandle, frames_in_flight> frame_work_cbs;
 	std::unique_ptr<Swapchain> swapchain;
-	bool limit_presents = false;
+	PresentSettings used_present_settings;
 	std::chrono::steady_clock::time_point next_present_time;
+	// asked for in begin_frame(), as only the window's thread can do that
+	float refresh_rate = 60.0f;
 	std::unique_ptr<UI> ui;
 
 	void build_descriptor_set_layouts();

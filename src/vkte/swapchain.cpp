@@ -1,5 +1,7 @@
 #include "vkte/swapchain.hpp"
 
+#include <algorithm>
+
 #include "vkte/vkte_log.hpp"
 #include "vkte_window/window.hpp"
 
@@ -50,11 +52,17 @@ uint32_t Swapchain::get_image_count() const
 	return images.size();
 }
 
+vk::PresentModeKHR Swapchain::get_present_mode() const
+{
+	return present_mode;
+}
+
 void Swapchain::construct(const vk::Device& device, const QueueFamilies& queue_families, const SwapchainSettings& settings, Command& command, Storage& storage)
 {
 	extent = settings.extent;
 	surface_format = settings.surface_format;
 	depth_format = settings.depth_format;
+	present_mode = settings.present_mode;
 	swapchain = create_swapchain(device, queue_families, settings);
 	Image::Settings depth_buffer_settings;
 	depth_buffer_settings.width = extent.width;
@@ -132,7 +140,7 @@ void Swapchain::create_images(const vk::Device& device)
 	}
 }
 
-SwapchainSettings Swapchain::choose_settings(const PhysicalDevice& physical_device, const Window& window, vk::SurfaceKHR surface, vk::PresentModeKHR present_mode)
+SwapchainSettings Swapchain::choose_settings(const PhysicalDevice& physical_device, const Window& window, vk::SurfaceKHR surface, const PresentSettings& present_settings)
 {
 	SwapchainSettings settings;
 	settings.surface = surface;
@@ -184,12 +192,15 @@ SwapchainSettings Swapchain::choose_settings(const PhysicalDevice& physical_devi
 	}
 	VKTE_ASSERT(depth_format_found, "vkte: Failed to find supported depth format!");
 
+	const std::vector<vk::PresentModeKHR> present_modes = physical_device.get().getSurfacePresentModesKHR(surface);
 	settings.present_mode = vk::PresentModeKHR::eFifo;
-	for (const vk::PresentModeKHR& pm : physical_device.get().getSurfacePresentModesKHR(surface))
+	for (const vk::PresentModeKHR wanted : {present_settings.mode, present_settings.fallback_mode})
 	{
-		if (pm == present_mode) settings.present_mode = pm;
+		if (std::find(present_modes.begin(), present_modes.end(), wanted) == present_modes.end()) continue;
+		settings.present_mode = wanted;
+		break;
 	}
-	if (settings.present_mode != present_mode) VKTE_WARN("vkte: Present mode {} is not supported, falling back to FIFO", vk::to_string(present_mode));
+	if (settings.present_mode != present_settings.mode) VKTE_WARN("vkte: Present mode {} is not supported, falling back to {}", vk::to_string(present_settings.mode), vk::to_string(settings.present_mode));
 
 	return settings;
 }

@@ -24,10 +24,10 @@ Engine::Engine(const EngineSettings& settings) : command(vmc), storage(vmc, comm
 	shader_repository.construct(vmc.logical_device.get(), settings.shader_root_dir, settings.bundled_shader_dir, settings.features.shader_debug_info);
 	if (window)
 	{
-		SwapchainSettings swapchain_settings = Swapchain::choose_settings(vmc.physical_device, *window, vmc.surface, settings.present_settings.mode);
+		SwapchainSettings swapchain_settings = Swapchain::choose_settings(vmc.physical_device, *window, vmc.surface, settings.present_settings);
 		swapchain = std::make_unique<Swapchain>();
 		swapchain->construct(vmc.logical_device.get(), vmc.queue_families, swapchain_settings, command, storage);
-		limit_presents = settings.present_settings.limit_to_refresh_rate && swapchain_settings.present_mode != vk::PresentModeKHR::eFifo;
+		used_present_settings = settings.present_settings;
 		ui = std::make_unique<UI>();
 		ui->construct(vmc, *swapchain, window->get());
 	}
@@ -89,8 +89,14 @@ void Engine::bind(vk::CommandBuffer cb, PipelineHandle pipeline, DescriptorSetsH
 	if (sets.valid()) cb.bindDescriptorSets(p.get_bind_point(), p.get_layout(), 1, get_descriptor_sets(sets)[descriptor_set_index], {});
 }
 
+void Engine::wait_for_frame() const
+{
+	command.wait_for_frame(current_frame);
+}
+
 void Engine::begin_frame()
 {
+	if (window && window->get_refresh_rate() > 0.0f) refresh_rate = window->get_refresh_rate();
 	command.begin_frame(current_frame);
 	memory_manager.begin_frame();
 	bool has_frame_work = false;
@@ -347,11 +353,11 @@ uint32_t Engine::get_queue_family_index(QueueFamilyFlags queue) const
 bool Engine::resize(const PresentSettings& present_settings)
 {
 	VKTE_ASSERT(window && swapchain, "vkte: Engine has no window; EngineSettings::enable_window was false!");
-	SwapchainSettings swapchain_settings = Swapchain::choose_settings(vmc.physical_device, *window, vmc.surface, present_settings.mode);
+	SwapchainSettings swapchain_settings = Swapchain::choose_settings(vmc.physical_device, *window, vmc.surface, present_settings);
 	if (swapchain_settings.extent.width == 0 || swapchain_settings.extent.height == 0) return false;
 	swapchain->destruct(vmc.logical_device.get(), storage);
 	swapchain->construct(vmc.logical_device.get(), vmc.queue_families, swapchain_settings, command, storage);
-	limit_presents = present_settings.limit_to_refresh_rate && swapchain_settings.present_mode != vk::PresentModeKHR::eFifo;
+	used_present_settings = present_settings;
 	return true;
 }
 
@@ -364,12 +370,18 @@ vk::ResultValue<uint32_t> Engine::acquire_next_image(vk::Semaphore semaphore) co
 vk::Result Engine::present(const vk::PresentInfoKHR& present_info)
 {
 	VKTE_ASSERT(window, "vkte: Engine has no window; EngineSettings::enable_window was false!");
-	if (limit_presents)
+	float max_rate = used_present_settings.max_frame_rate;
+	const bool is_fifo = swapchain->get_present_mode() == vk::PresentModeKHR::eFifo;
+	if (is_fifo ? used_present_settings.limit_fifo : used_present_settings.limit_to_refresh_rate)
 	{
-		const float refresh_rate = window->get_refresh_rate();
-		const std::chrono::steady_clock::duration refresh_interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(1.0f / (refresh_rate > 0.0f ? refresh_rate : 60.0f)));
+		const float display_rate = is_fifo ? refresh_rate * 1.25f : refresh_rate;
+		max_rate = max_rate > 0.0f ? std::min(max_rate, display_rate) : display_rate;
+	}
+	if (max_rate > 0.0f)
+	{
+		const std::chrono::steady_clock::duration min_interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(1.0f / max_rate));
 		std::this_thread::sleep_until(next_present_time);
-		next_present_time = std::max(next_present_time, std::chrono::steady_clock::now() - refresh_interval) + refresh_interval;
+		next_present_time = std::max(next_present_time, std::chrono::steady_clock::now() - min_interval) + min_interval;
 	}
 	return vmc.get_present_queue().presentKHR(present_info);
 }

@@ -13,10 +13,16 @@ class Window;
 
 struct PresentSettings
 {
-	// falls back to Fifo if the surface does not support it
 	vk::PresentModeKHR mode = vk::PresentModeKHR::eFifo;
+	// if the surface does not support the mode; Fifo is always supported
+	vk::PresentModeKHR fallback_mode = vk::PresentModeKHR::eFifo;
 	// limits presents in modes other than FIFO to one per refresh interval of the window's display
 	bool limit_to_refresh_rate = false;
+	// Some drivers don't wait for the display in FIFO while it shows nothing, such as when it is off. With this, there are at most a quarter
+	// more presents than the display shows, which doesn't get in the way of a driver that waits.
+	bool limit_fifo = false;
+	// limits presents per second in every mode; 0 for no limit
+	float max_frame_rate = 0.0f;
 };
 
 struct SwapchainSettings
@@ -41,16 +47,19 @@ public:
 	vk::Format get_color_format() const;
 	vk::Format get_depth_format() const;
 	uint32_t get_image_count() const;
+	// the one that is used, not the one that was asked for
+	vk::PresentModeKHR get_present_mode() const;
 
 private:
 	friend class Engine;
-	static SwapchainSettings choose_settings(const PhysicalDevice& physical_device, const Window& window, vk::SurfaceKHR surface, vk::PresentModeKHR present_mode);
+	static SwapchainSettings choose_settings(const PhysicalDevice& physical_device, const Window& window, vk::SurfaceKHR surface, const PresentSettings& present_settings);
 	void construct(const vk::Device& device, const QueueFamilies& queue_families, const SwapchainSettings& settings, Command& command, Storage& storage);
 	void destruct(const vk::Device& device, Storage& storage);
 
 	vk::Extent2D extent;
 	vk::SurfaceFormatKHR surface_format;
 	vk::Format depth_format;
+	vk::PresentModeKHR present_mode = vk::PresentModeKHR::eFifo;
 	vk::SwapchainKHR swapchain;
 	ResourceHandle depth_buffer;
 	vk::Image depth_image;

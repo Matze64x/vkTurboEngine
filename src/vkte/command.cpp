@@ -90,10 +90,15 @@ void Command::run_one_time(const std::function<void(vk::CommandBuffer&)>& record
 	cb.reset();
 }
 
-void Command::begin_frame(uint32_t frame_index)
+void Command::wait_for_frame(uint32_t frame_index) const
 {
 	const vk::SemaphoreWaitInfo swi({}, timeline_semaphores, frame_end_values[frame_index]);
 	VKTE_CHECK(vmc.logical_device.get().waitSemaphores(swi, uint64_t(-1)), "vkte: Failed to wait for timeline semaphore!");
+}
+
+void Command::begin_frame(uint32_t frame_index)
+{
+	wait_for_frame(frame_index);
 	const std::array<uint64_t, TYPE_COUNT>& previous_frame_end_values = frame_end_values[(frame_index + frames_in_flight - 1) % frames_in_flight];
 	for (uint32_t i = 0; i < TYPE_COUNT; i++) frame_waits[i].value = previous_frame_end_values[i];
 }

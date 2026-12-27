@@ -54,6 +54,7 @@ private:
 	friend class Engine;
 	// waits until the frame's previous submissions are done
 	void begin_frame(uint32_t frame_index);
+	void wait_for_frame(uint32_t frame_index) const;
 	void end_frame(uint32_t frame_index);
 	// the frame's later submissions wait for its compute submissions so far
 	void wait_for_compute_submissions();
