@@ -49,11 +49,11 @@ bool is_feature_chain_satisfied(const DeviceFeatureChain& requested, const Devic
 	return structure_chain_satisfied(requested, supported);
 }
 
-DeviceFeatureChain query_supported_feature_chain(vk::PhysicalDevice p_device)
+DeviceFeatureChain query_supported_feature_chain(vk::PhysicalDevice p_device, const vk::detail::DispatchLoaderDynamic& dispatcher)
 {
 	DeviceFeatureChain chain;
 	zero_fields(chain);
-	p_device.getFeatures2(&chain.get<vk::PhysicalDeviceFeatures2>());
+	p_device.getFeatures2(&chain.get<vk::PhysicalDeviceFeatures2>(), dispatcher);
 	return chain;
 }
 

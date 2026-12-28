@@ -9,10 +9,10 @@ class Instance
 {
 public:
 	Instance() = default;
-	void construct(std::vector<const char*> required_extensions, std::vector<const char*> validation_layers, std::vector<vk::ValidationFeatureEnableEXT> validation_feature_enables = {});
+	// returns false if a layer or extension is missing or there is no Vulkan driver
+	[[nodiscard]] bool construct(std::vector<const char*> required_extensions, std::vector<const char*> validation_layers, std::vector<vk::ValidationFeatureEnableEXT> validation_feature_enables = {});
 	void destruct();
 	const vk::Instance& get() const;
-	std::vector<vk::PhysicalDevice> get_physical_devices() const;
 
 private:
 	vk::Instance instance;

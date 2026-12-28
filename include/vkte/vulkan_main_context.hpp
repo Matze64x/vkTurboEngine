@@ -1,7 +1,10 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include "vulkan/vulkan.hpp"
+#include "vkte/features.hpp"
+#include "vkte/gpu.hpp"
 #include "vkte/queue_families.hpp"
 #include "vkte/logical_device.hpp"
 #include "vkte/physical_device.hpp"
@@ -11,27 +14,11 @@ namespace vkte
 {
 class Window;
 
-struct Features
-{
-	bool khronos_validation = false;
-	// only take effect when khronos_validation is also set
-	bool gpu_assisted_validation = false;
-	bool synchronization_validation = false;
-	bool best_practices_validation = false;
-	vk::DebugUtilsMessageSeverityFlagsEXT message_severity = vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError;
-	bool swapchain = false;
-	DeviceFeatures device_features;
-	// compiles the shaders with debug information and writes their SPIR-V to <shader_root_dir>/debug_spirv
-	bool shader_debug_info = false;
-	// lets shaders printf through the validation layer; only with khronos_validation
-	bool shader_printf = false;
-};
-
 class VulkanMainContext
 {
 public:
 	VulkanMainContext() = default;
-	void construct(const Features& features, std::unique_ptr<Window>& window);
+	[[nodiscard]] bool construct(const Features& features, const std::optional<GpuUuid>& gpu, std::unique_ptr<Window>& window);
 	void destruct();
 	const vk::Queue& get_graphics_queue() const;
 	const vk::Queue& get_transfer_queue() const;
@@ -43,11 +30,12 @@ private:
 	std::unordered_map<QueueIndex, vk::Queue> queues;
 	Features features;
 
+	void destruct_instance();
 	void create_vma_allocator();
 	void setup_debug_messenger();
 
 public:
-	vk::detail::DynamicLoader dl;
+	std::optional<vk::detail::DynamicLoader> dl;
 	Instance instance;
 	vk::DebugUtilsMessengerEXT debug_messenger;
 	vk::SurfaceKHR surface;

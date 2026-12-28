@@ -3,12 +3,14 @@
 #include <array>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include "vkte/acceleration_structure_builder.hpp"
 #include "vkte/component.hpp"
 #include "vkte/device_timer.hpp"
 #include "vkte/global_constants.hpp"
+#include "vkte/gpu.hpp"
 #include "vkte/memory_manager.hpp"
 #include "vkte/pipeline.hpp"
 #include "vkte/resource_declarations.hpp"
@@ -28,6 +30,8 @@ namespace vkte
 struct EngineSettings
 {
 	Features features;
+	// UUID of the GPU to run on (optional); the best supported GPU is picked automatically if this is empty
+	std::optional<GpuUuid> gpu;
 	std::string shader_root_dir;
 	bool enable_window = true;
 	std::string window_title = "vkte";
@@ -46,8 +50,13 @@ struct FrameSettings
 class Engine
 {
 public:
-	explicit Engine(const EngineSettings& settings);
+	// returns null and logs the reason if there is no Vulkan driver or no supported GPU, or if the selected GPU is not supported
+	[[nodiscard]] static std::unique_ptr<Engine> create(const EngineSettings& settings);
 	~Engine();
+	Engine(const Engine&) = delete;
+	Engine& operator=(const Engine&) = delete;
+	Engine(Engine&&) = delete;
+	Engine& operator=(Engine&&) = delete;
 	// Waits until the frame's previous use is over. Before the frame's work, it records the registered
 	// frame work and builds the acceleration structures changed since the last frame.
 	void begin_frame();
@@ -69,6 +78,8 @@ public:
 	void wait_idle() const;
 	const vk::Device& get_device() const { return vmc.logical_device.get(); }
 	vk::PhysicalDeviceProperties get_physical_device_properties() const { return vmc.physical_device.get().getProperties(); }
+	// the GPU the engine runs on; switching to another GPU requires destroying the engine and then creating a new one
+	const GpuInfo& get_gpu() const { return vmc.physical_device.get_info(); }
 	uint32_t get_queue_family_index(QueueFamilyFlags queue) const;
 	Window& get_window();
 	Command& get_command() { return command; }
@@ -129,6 +140,8 @@ private:
 	std::chrono::steady_clock::time_point next_present_time;
 	std::unique_ptr<UI> ui;
 
+	// takes over a window, if there is one, and a context that were constructed successfully
+	Engine(const EngineSettings& settings, std::unique_ptr<Window> constructed_window, VulkanMainContext constructed_context);
 	void build_descriptor_set_layouts();
 	void build_pipelines();
 	void build_descriptor_sets();

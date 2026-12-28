@@ -5,7 +5,7 @@
 
 namespace vkte
 {
-void Instance::construct(std::vector<const char*> required_extensions, std::vector<const char*> validation_layers, std::vector<vk::ValidationFeatureEnableEXT> validation_feature_enables)
+bool Instance::construct(std::vector<const char*> required_extensions, std::vector<const char*> validation_layers, std::vector<vk::ValidationFeatureEnableEXT> validation_feature_enables)
 {
 	required_extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 	if (!validation_feature_enables.empty()) required_extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
@@ -21,7 +21,11 @@ void Instance::construct(std::vector<const char*> required_extensions, std::vect
 	std::vector<const char*> avail_layer_names;
 	for (const vk::LayerProperties& layer : available_layers) avail_layer_names.push_back(layer.layerName);
 	this->validation_layers = std::move(validation_layers);
-	if (!all_available(this->validation_layers, avail_layer_names)) VKTE_THROW("vkte: Requested validation layer not found!");
+	if (!all_available(this->validation_layers, avail_layer_names))
+	{
+		VKTE_ERROR("vkte: Requested validation layer not found!");
+		return false;
+	}
 
 	std::vector<vk::ExtensionProperties> available_extensions = vk::enumerateInstanceExtensionProperties();
 	std::vector<const char*> avail_ext_names;
@@ -33,7 +37,11 @@ void Instance::construct(std::vector<const char*> required_extensions, std::vect
 		for (const vk::ExtensionProperties& ext : layer_extensions.back()) avail_ext_names.push_back(ext.extensionName);
 	}
 	extensions = std::move(required_extensions);
-	if (!all_available(extensions, avail_ext_names)) VKTE_THROW("vkte: Requested instance extension not found!");
+	if (!all_available(extensions, avail_ext_names))
+	{
+		VKTE_ERROR("vkte: Requested instance extension not found!");
+		return false;
+	}
 
 	vk::ValidationFeaturesEXT vfe;
 	vfe.enabledValidationFeatureCount = validation_feature_enables.size();
@@ -47,7 +55,12 @@ void Instance::construct(std::vector<const char*> required_extensions, std::vect
 	ici.ppEnabledLayerNames = this->validation_layers.data();
 	if (!validation_feature_enables.empty()) ici.pNext = &vfe;
 
-	instance = vk::createInstance(ici);
+	if (const vk::Result result = vk::createInstance(&ici, nullptr, &instance); result != vk::Result::eSuccess)
+	{
+		VKTE_ERROR("vkte: Failed to create a Vulkan instance: {}", vk::to_string(result));
+		return false;
+	}
+	return true;
 }
 
 void Instance::destruct()
@@ -58,12 +71,5 @@ void Instance::destruct()
 const vk::Instance& Instance::get() const
 {
 	return instance;
-}
-
-std::vector<vk::PhysicalDevice> Instance::get_physical_devices() const
-{
-	std::vector<vk::PhysicalDevice> physical_devices = instance.enumeratePhysicalDevices();
-	if (physical_devices.empty()) VKTE_THROW("vkte: Failed to find GPUs with Vulkan support!");
-	return physical_devices;
 }
 } // namespace vkte

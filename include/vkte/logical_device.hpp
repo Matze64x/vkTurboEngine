@@ -22,7 +22,7 @@ class LogicalDevice
 public:
 
 	LogicalDevice() = default;
-	void construct(const PhysicalDevice& p_device, const DeviceFeatures& features, const QueueFamilies& queue_families, std::unordered_map<QueueIndex, vk::Queue>& queues);
+	[[nodiscard]] bool construct(const PhysicalDevice& p_device, const DeviceFeatures& features, const QueueFamilies& queue_families, std::unordered_map<QueueIndex, vk::Queue>& queues);
 	void destruct();
 	const vk::Device& get() const;
 

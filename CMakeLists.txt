@@ -31,6 +31,7 @@ set(SOURCE_FILES
 	src/vkte/device_feature_chain.cpp
 	src/vkte/device_timer.cpp
 	src/vkte/engine.cpp
+	src/vkte/gpu.cpp
 	src/vkte/resource_declarations.cpp
 	src/vkte/name_list.cpp
 	src/vkte/image.cpp

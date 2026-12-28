@@ -4,19 +4,31 @@
 #include <deque>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include "vkte/global_constants.hpp"
 #include "vkte/vkte_log.hpp"
 
 namespace vkte
 {
-Engine::Engine(const EngineSettings& settings) : command(vmc), storage(vmc, command), memory_manager(vmc, storage), shader_repository(get_thread_manager())
+std::unique_ptr<Engine> Engine::create(const EngineSettings& settings)
 {
+	std::unique_ptr<Window> window;
 	if (settings.enable_window)
 	{
 		window = std::make_unique<Window>();
 		window->construct(settings.window_title, settings.window_width, settings.window_height);
 	}
-	vmc.construct(settings.features, window);
+	VulkanMainContext context;
+	if (!context.construct(settings.features, settings.gpu, window))
+	{
+		if (window) window->destruct();
+		return nullptr;
+	}
+	return std::unique_ptr<Engine>(new Engine(settings, std::move(window), std::move(context)));
+}
+
+Engine::Engine(const EngineSettings& settings, std::unique_ptr<Window> constructed_window, VulkanMainContext constructed_context) : window(std::move(constructed_window)), vmc(std::move(constructed_context)), command(vmc), storage(vmc, command), memory_manager(vmc, storage), shader_repository(get_thread_manager())
+{
 	command.construct();
 	for (CommandBufferHandle& cb : frame_work_cbs) cb = command.add_command_buffer(QueueFamilyFlags::Compute);
 	memory_manager.construct();

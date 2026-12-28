@@ -2,10 +2,11 @@
 
 #include "vkte/device_feature_chain.hpp"
 #include "vkte/physical_device.hpp"
+#include "vkte/vkte_log.hpp"
 
 namespace vkte
 {
-void LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatures& features, const QueueFamilies& queue_families, std::unordered_map<QueueIndex, vk::Queue>& queues)
+bool LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatures& features, const QueueFamilies& queue_families, std::unordered_map<QueueIndex, vk::Queue>& queues)
 {
 	std::vector<vk::DeviceQueueCreateInfo> qci_s;
 	std::vector<uint32_t> queue_indices = queue_families.get(QueueFamilyFlags::Graphics | QueueFamilyFlags::Compute | QueueFamilyFlags::Transfer | QueueFamilyFlags::Present);
@@ -28,7 +29,11 @@ void LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatur
 	dci.enabledExtensionCount = p_device.get_extensions().size();
 	dci.ppEnabledExtensionNames = p_device.get_extensions().data();
 
-	device = p_device.get().createDevice(dci);
+	if (const vk::Result result = p_device.get().createDevice(&dci, nullptr, &device); result != vk::Result::eSuccess)
+	{
+		VKTE_ERROR("vkte: Failed to create a Vulkan device: {}", vk::to_string(result));
+		return false;
+	}
 	std::unordered_map<uint32_t, std::string> queue_names;
 	{
 		uint32_t idx = queue_families.get(QueueFamilyFlags::Graphics);
@@ -60,6 +65,7 @@ void LogicalDevice::construct(const PhysicalDevice& p_device, const DeviceFeatur
 		vk::DebugUtilsObjectNameInfoEXT duoni(vk::Queue::objectType, uint64_t(static_cast<vk::Queue::CType>(device.getQueue(queue_name.first, 0))), queue_name.second.c_str());
 		device.setDebugUtilsObjectNameEXT(duoni);
 	}
+	return true;
 }
 
 void LogicalDevice::destruct()

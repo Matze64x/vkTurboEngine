@@ -1,5 +1,6 @@
 #include "vkte/vulkan_main_context.hpp"
 
+#include "vkte/gpu_support.hpp"
 #include "vkte/vkte_log.hpp"
 #include "vkte_window/window.hpp"
 #include <SDL3/SDL_vulkan.h>
@@ -32,10 +33,16 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debug_callback(vk::DebugUtilsMessageSeve
 
 namespace vkte
 {
-void VulkanMainContext::construct(const Features& features, std::unique_ptr<Window>& window)
+bool VulkanMainContext::construct(const Features& features, const std::optional<GpuUuid>& gpu, std::unique_ptr<Window>& window)
 {
 	this->features = features;
-	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+	dl = load_vulkan();
+	if (!dl)
+	{
+		VKTE_ERROR("vkte: The Vulkan library was not found!");
+		return false;
+	}
+	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = dl->getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(vkGetInstanceProcAddr);
 	std::vector<const char*> instance_extensions;
 	if (window)
@@ -55,40 +62,38 @@ void VulkanMainContext::construct(const Features& features, std::unique_ptr<Wind
 		if (features.best_practices_validation) validation_feature_enables.push_back(vk::ValidationFeatureEnableEXT::eBestPractices);
 		if (features.shader_printf) validation_feature_enables.push_back(vk::ValidationFeatureEnableEXT::eDebugPrintf);
 	}
-	instance.construct(instance_extensions, validation_layers, validation_feature_enables);
+	if (!instance.construct(instance_extensions, validation_layers, validation_feature_enables)) return false;
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(instance.get());
 	setup_debug_messenger();
 	if (window) surface = window->create_surface(instance.get());
-	std::vector<const char*> device_extensions;
-	if (features.swapchain) device_extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-	if (features.device_features.ray_tracing)
+	if (!physical_device.construct(instance, features, gpu, window ? std::optional(surface) : std::nullopt))
 	{
-		device_extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-		device_extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
-		device_extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
-		device_extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
-		device_extensions.push_back(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
+		destruct_instance();
+		return false;
 	}
-	device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
-	device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME);
-	device_extensions.push_back(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
-	device_extensions.push_back(VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
-	device_extensions.push_back(VK_EXT_SHADER_OBJECT_EXTENSION_NAME);
-	if (features.device_features.shader_atomic_float) device_extensions.push_back(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
-	physical_device.construct(instance, device_extensions, features.device_features, window ? std::optional(surface) : std::nullopt);
 	if (window) queue_families.construct(physical_device.get(), surface);
 	else queue_families.construct(physical_device.get());
-	logical_device.construct(physical_device, features.device_features, queue_families, queues);
+	if (!logical_device.construct(physical_device, features.device_features, queue_families, queues))
+	{
+		destruct_instance();
+		return false;
+	}
 	VULKAN_HPP_DEFAULT_DISPATCHER.init(logical_device.get());
 	create_vma_allocator();
 	if (window) window->show();
+	return true;
 }
 
 void VulkanMainContext::destruct()
 {
 	vmaDestroyAllocator(va);
-	if (surface) instance.get().destroySurfaceKHR(surface);
 	logical_device.destruct();
+	destruct_instance();
+}
+
+void VulkanMainContext::destruct_instance()
+{
+	if (surface) instance.get().destroySurfaceKHR(surface);
 	instance.get().destroyDebugUtilsMessengerEXT(debug_messenger, nullptr, VULKAN_HPP_DEFAULT_DISPATCHER);
 	instance.destruct();
 }
@@ -120,8 +125,8 @@ const Features& VulkanMainContext::get_features() const
 
 void VulkanMainContext::create_vma_allocator()
 {
-	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
-	PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = dl.getProcAddress<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
+	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = dl->getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+	PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = dl->getProcAddress<PFN_vkGetDeviceProcAddr>("vkGetDeviceProcAddr");
 	VmaAllocatorCreateInfo vaci{};
 	vaci.instance = instance.get();
 	vaci.physicalDevice = physical_device.get();
